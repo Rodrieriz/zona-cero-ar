@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; media-src 'self' blob: mediastream:; connect-src 'self' https://storage.googleapis.com https://0.peerjs.com wss://0.peerjs.com; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Zona Cero AR</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<section id="lobby">
+  <h1>ZONA<br><span>CERO</span> AR</h1>
+  <p class="sub">Laser tag con el móvil. Apunta a tu rival con la cámara y dispara.</p>
+  <div class="field">
+    <label for="name">Tu nombre</label>
+    <input id="name" maxlength="14" placeholder="Jugador" autocomplete="off">
+  </div>
+  <button class="btn" id="bCreate">Crear partida</button>
+  <div class="row" id="joinRow">
+    <input id="code" maxlength="4" placeholder="CÓDIGO" autocomplete="off" inputmode="text">
+    <button class="btn alt" id="bJoin">Unirme</button>
+  </div>
+  <button class="btn ghost" id="bSolo">Práctica (solo)</button>
+  <div id="lobbyMsg"></div>
+  <p class="tips">Funciona mejor con buena luz y el rival de cuerpo entero a 2–8 m.
+  Toca la pantalla para disparar. Ganas con 5 eliminaciones.<br>
+  Un tiro a la cabeza quita el doble. Juega en un sitio despejado y mira por dónde andas.</p>
+</section>
+
+<section id="game" class="hide">
+  <video id="cam" playsinline muted autoplay></video>
+  <canvas id="fx"></canvas>
+  <div id="hit"></div>
+
+  <div id="xh"><i></i><i></i><i></i><i></i><em></em></div>
+  <div id="hm"><i></i><i></i><i></i><i></i></div>
+
+  <svg id="gun" viewBox="0 0 300 220" aria-hidden="true">
+    <defs>
+      <linearGradient id="g1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3b3f4a"/><stop offset="1" stop-color="#15171c"/></linearGradient>
+      <linearGradient id="g2" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ff2d55"/><stop offset="1" stop-color="#ff7a59"/></linearGradient>
+    </defs>
+    <path d="M40 92 L196 62 L262 74 L272 112 L214 128 L206 214 L150 220 L156 138 L60 140 Z" fill="url(#g1)" stroke="#000" stroke-width="3"/>
+    <path d="M20 86 L58 80 L64 112 L26 118 Z" fill="#23262e" stroke="#000" stroke-width="3"/>
+    <rect x="82" y="96" width="112" height="10" rx="5" fill="url(#g2)"/>
+    <rect x="82" y="112" width="70" height="6" rx="3" fill="#36f1a1" opacity=".9"/>
+    <circle cx="232" cy="96" r="10" fill="#0c0d10" stroke="#ff2d55" stroke-width="3"/>
+    <circle id="muz" cx="16" cy="100" r="1" fill="none"/>
+    <path d="M168 150 L196 150 L192 200 L164 204 Z" fill="#0f1014"/>
+  </svg>
+  <div id="flash"></div>
+
+  <div class="hud" id="top">
+    <div class="card pl"><div class="nm" id="meName">Tú</div><div class="bar" id="meBar"><b></b></div></div>
+    <div class="card" id="score">0 – 0<small>de 5</small></div>
+    <div class="card pl" id="rivCard"><div class="nm" id="rivName">Rival</div><div class="bar" id="rivBar"><b></b></div></div>
+  </div>
+  <div id="status" class="card"></div>
+  <button id="quit" class="ui">Salir</button>
+
+  <div class="hud" id="bottom">
+    <div class="card"><div id="ammo">12<small>/12</small></div></div>
+    <button id="reload" class="ui">Recargar</button>
+    <div class="spacer"></div>
+  </div>
+
+  <div id="loading" class="hide">Cargando visión…</div>
+  <div id="dead" class="hide"><b>ELIMINADO</b><span id="deadTxt">Reapareces en 5</span></div>
+  <div id="over" class="hide">
+    <h2 id="overT">¡VICTORIA!</h2>
+    <p id="overS"></p>
+    <button class="btn ui" id="bAgain">Revancha</button>
+    <button class="btn ghost ui" id="bExit">Salir</button>
+  </div>
+</section>
+
+<script src="vendor/pre.js"></script>
+<script src="vendor/tf.min.js"></script>
+<script src="vendor/coco-ssd.min.js"></script>
+<script src="vendor/peerjs.min.js"></script>
+<script src="game.js"></script>
+</body>
+</html>
