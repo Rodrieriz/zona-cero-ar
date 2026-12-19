@@ -11,13 +11,12 @@ const WEAPONS = {
 const ORDER = ['rifle', 'pistol', 'sniper'];
 const W = () => WEAPONS[S.wpn];
 const fullAmmo = () => Object.fromEntries(ORDER.map(k => [k, { mag:WEAPONS[k].mag, res:WEAPONS[k].reserve }]));
-const PREFIX = 'zonacero-ar-v1-';
 
 const S = {
-  mode:null, peer:null, conn:null, model:null, stream:null,
+  mode:null, code:null, oppId:null, rivGoneShown:false, joinPending:false, model:null, stream:null,
   hp:CFG.maxHp, rivHp:CFG.maxHp, myK:0, rivK:0, wpn:'rifle', ammo:fullAmmo(), reloading:false, reloadTimer:0, switching:false, trigger:false, autoTimer:0, lightTimer:0,
   lastShot:0, dead:false, shieldUntil:0, preds:[], predT:0, busy:false,
-  name:'', rivName:'Rival', lastHitIn:0, code:null, ads:false, gunInit:false, over:false, soloHits:0, audio:null, wake:null
+  name:'', rivName:'Rival', lastHitIn:0, ads:false, gunInit:false, over:false, soloHits:0, audio:null, wake:null
 };
 
 try { $('name').value = localStorage.getItem('zc-name') || ''; } catch(e){}
@@ -185,13 +184,13 @@ function shoot(){
   sfx(w.snd); window.Gun3D?.fire();
   let t = target();
   if (t && !S.ads && w.hipMiss && Math.random() < w.hipMiss) t = null;   // el francotirador sin apuntar falla mucho
-  if (t && S.mode !== 'solo' && !(S.conn && S.conn.open)) pop('Sin rival conectado', '#ffd60a');
+  if (t && S.mode !== 'solo' && !rivalOnline()) pop('Sin rival conectado', '#ffd60a');
   else if (t) {
     const dmg = t.head ? w.head : w.dmg;
     hitmarker(t.head); pop((t.head ? '¡CABEZA! ' : '') + '-' + dmg, t.head ? '#ffd60a' : '#fff');
     sfx('tick');
     if (S.mode === 'solo') { S.soloHits++; $('rivName').textContent = 'Impactos: ' + S.soloHits; }
-    else send({ t:'hit', w:S.wpn, head:t.head });
+    else send({ t:'hit', to:S.oppId, w:S.wpn, head:t.head });
   }
   if (a.mag === 0) { releaseTrigger(); setTimeout(reload, 250); }
 }
@@ -245,12 +244,12 @@ function takeHit(dmg, head){
   const h = $('hit'); h.classList.add('on'); setTimeout(() => h.classList.remove('on'), 60);
   try { navigator.vibrate?.(head ? [80,40,120] : 90); } catch(e){}
   sfx('hurt');
-  hpUI(); send({ t:'state', hp:S.hp });
+  hpUI(); send({ t:'hb', n:S.name, hp:S.hp });
   if (S.hp <= 0) die();
 }
 function die(){
   releaseTrigger(); setAds(false);
-  S.dead = true; S.rivK++; scoreUI(); send({ t:'dead' });
+  S.dead = true; S.rivK++; scoreUI(); send({ t:'dead', by:S.oppId });
   if (S.rivK >= CFG.win) return gameOver(false);
   $('dead').classList.remove('hide');
   let n = CFG.respawnMs / 1000;
@@ -264,7 +263,7 @@ function respawn(){
   if (S.over) return;
   S.dead = false; S.hp = CFG.maxHp; S.ammo = fullAmmo(); S.reloading = false; clearTimeout(S.reloadTimer);
   S.shieldUntil = performance.now() + CFG.shieldMs;
-  $('dead').classList.add('hide'); hpUI(); ammoUI(); send({ t:'state', hp:S.hp });
+  $('dead').classList.add('hide'); hpUI(); ammoUI(); send({ t:'hb', n:S.name, hp:S.hp });
 }
 function gameOver(won){
   S.over = true; $('dead').classList.add('hide');
@@ -291,113 +290,142 @@ $('bAgain').onclick = () => { resetMatch(); send({ t:'restart' }); };
 $('bExit').onclick = $('quit').onclick = () => leave();
 
 function leave(){
-  netDone(); releaseTrigger(); setAds(false); clearInterval(S.lightTimer);
-  try { S.conn?.close(); S.peer?.destroy(); } catch(e){}
-  S.conn = S.peer = null;
+  netClose(); releaseTrigger(); setAds(false); clearInterval(S.lightTimer);
   S.stream?.getTracks().forEach(t => t.stop());
   try { S.wake?.release(); } catch(e){}
   try { document.fullscreenElement && document.exitFullscreen(); } catch(e){}
   $('game').classList.add('hide'); $('lobby').classList.remove('hide'); lockLobby(false);
 }
 
-/* ---------- networking (PeerJS, móvil a móvil) ---------- */
+/* ---------- red: mensajes reenviados por servidores MQTT públicos ----------
+   Funciona con Wi-Fi o datos móviles porque va por WebSocket seguro (como una web normal).
+   Se conecta a dos servidores a la vez y quita los mensajes repetidos: si uno falla, sigue el otro.
+   Por aquí solo viaja: nombre, vida, bajas e impactos. Nada de la cámara ni datos tuyos. */
 function status(html){ const s = $('status'); s.classList.toggle('hide', !html); s.innerHTML = html || ''; }
 
-/* Servidores públicos y gratuitos para atravesar routers y redes móviles.
-   No son claves tuyas: los credenciales TURN son los públicos que publica PeerJS. */
-const PEER_OPTS = { config: { iceServers: [
-  { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] },
-  { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' }
-] } };
-const NET = { brokerMs: 10000, linkMs: 15000, tries: 3 };
-let netTimer = null;
-function netWait(ms, onTimeout){ clearTimeout(netTimer); netTimer = setTimeout(onTimeout, ms); }
-function netDone(){ clearTimeout(netTimer); netTimer = null; }
+const BROKERS = location.hostname === 'localhost'
+  ? ['ws://localhost:9001']
+  : ['wss://broker.hivemq.com:8884/mqtt', 'wss://broker.emqx.io:8084/mqtt'];
+const TOPIC = 'zonacero-ar/v2/';
+const NET = { hbMs: 1500, goneMs: 6500, joinWaitMs: 2500 };
+const myId = Array.from(crypto.getRandomValues(new Uint8Array(8)), b => 'abcdefghijklmnopqrstuvwxyz234567'[b % 32]).join('');
+let clients = [], seq = 0, hbTimer = 0, seen = new Map(), dedupe = new Set(), dedupeQ = [];
+const players = new Map();   // id -> { name, hp, last }
 
-function connect(mode, code, attempt){
-  attempt = attempt || 1;
-  netDone();
-  try { S.peer?.destroy(); } catch(e){}
-  S.conn = null;
-  if (mode === 'host') {
-    const c = code || randCode();
-    S.code = c;
-    status('Conectando con el servidor…');
-    S.peer = new Peer(PREFIX + c, PEER_OPTS);
-    const peer = S.peer;
-    netWait(NET.brokerMs, () => retry('host', c, attempt, 'El servidor de emparejamiento tarda en responder.'));
-    peer.on('open', () => { if (S.peer !== peer) return; netDone(); status('Código de partida: <b>' + c + '</b><br>Esperando rival…'); });
-    peer.on('connection', conn => {
-      if (S.peer !== peer) return;
-      if (S.conn && S.conn.open) { conn.on('open', () => { conn.send({ t:'full' }); setTimeout(() => conn.close(), 300); }); return; }
-      status('Conectando con tu rival…');
-      wire(conn);
-      netWait(NET.linkMs, () => {
-        if (S.conn && S.conn.open) return;
-        try { conn.close(); } catch(e){}
-        S.conn = null;
-        status('Código de partida: <b>' + c + '</b><br>No se pudo enlazar. Que tu rival vuelva a pulsar «Unirme».');
-      });
+function connect(mode, code){
+  S.code = mode === 'host' ? randCode() : code;
+  S.oppId = null; players.clear(); seen.clear(); dedupe.clear(); dedupeQ = [];
+  status('Conectando…');
+  const topic = TOPIC + S.code;
+  let up = 0;
+  clients = BROKERS.map(url => {
+    const c = mqtt.connect(url, { clientId: 'zca_' + myId + '_' + Math.random().toString(36).slice(2, 6), clean: true, keepalive: 30, connectTimeout: 8000, reconnectPeriod: 2000, resubscribe: true });
+    c.on('connect', () => {
+      c.subscribe(topic, { qos: 0 });
+      up++; if (up === 1) onNetUp(mode);
+      send({ t:'hb', n:S.name, hp:S.hp });
     });
-  } else {
-    status('Conectando con el servidor…');
-    S.peer = new Peer(PEER_OPTS);
-    const peer = S.peer;
-    netWait(NET.brokerMs, () => retry('join', code, attempt, 'El servidor de emparejamiento tarda en responder.'));
-    peer.on('open', () => {
-      if (S.peer !== peer) return;
-      status('Buscando la partida ' + code + '…');
-      wire(peer.connect(PREFIX + code, { reliable:true }));
-      netWait(NET.linkMs, () => retry('join', code, attempt, 'No se pudo enlazar los dos móviles.'));
-    });
-  }
-  const peer = S.peer;
-  peer.on('error', err => {
-    if (S.peer !== peer) return;
-    if (err.type === 'unavailable-id') return connect('host', null, attempt);
-    if (err.type === 'peer-unavailable') { netDone(); leave(); return msg('No existe ninguna partida con ese código.'); }
-    if (['network','server-error','socket-error','socket-closed','webrtc'].includes(err.type)) return retry(mode, mode === 'host' ? S.code : code, attempt, 'Fallo de red.');
-    status('Problema de conexión (' + err.type + '). Sal y vuelve a entrar.');
+    c.on('message', (t, buf) => { if (t === topic) onRaw(buf); });
+    c.on('error', () => {});
+    return c;
   });
-  peer.on('disconnected', () => { try { if (S.peer === peer && !peer.destroyed) peer.reconnect(); } catch(e){} });
+  setTimeout(() => {
+    if (!$('game').classList.contains('hide') && !clients.some(c => c.connected))
+      status('No hay conexión con el servidor de partidas.<br>Comprueba que tienes internet. Se reintenta solo.');
+  }, 9000);
+  clearInterval(hbTimer);
+  hbTimer = setInterval(heartbeat, NET.hbMs);
 }
-function retry(mode, code, attempt, why){
-  netDone();
-  if ($('game').classList.contains('hide')) return;
-  if (attempt < NET.tries) { status(why + ' Reintentando (' + (attempt + 1) + '/' + NET.tries + ')…'); setTimeout(() => connect(mode, code, attempt + 1), 800); }
-  else status(why + '<br>Probad los dos en la misma Wi-Fi o salid y volved a entrar.');
+function onNetUp(mode){
+  if (mode === 'host') return waiting();
+  S.joinPending = true;
+  status('Buscando la partida ' + S.code + '…');
+  setTimeout(() => {
+    S.joinPending = false;
+    if ($('game').classList.contains('hide') || S.oppId) return;
+    const others = activePlayers();
+    if (others.length >= 2) { leave(); msg('Esa partida ya está llena.'); }
+    else if (others.length === 1) lockRival(others[0][0]);
+    else waiting(true);
+  }, NET.joinWaitMs);
 }
-function wire(conn){
-  S.conn = conn;
-  conn.on('open', () => { netDone(); send({ t:'hello', name:S.name }); });
-  conn.on('data', onData);
-  conn.on('error', () => {});
-  conn.on('close', () => { if (S.conn === conn) { S.conn = null; if (!$('game').classList.contains('hide')) status('Tu rival se ha desconectado.'); } });
+function cleanName(n){ return String(n || '').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e]/g, '').trim().slice(0, 14) || 'Rival'; }
+function lockRival(id){
+  const p = players.get(id); S.oppId = id;
+  S.rivName = p.name; S.rivHp = p.hp; $('rivName').textContent = p.name; hpUI();
+  status(''); sfx('ready'); pop('¡' + p.name + ' ha entrado!', '#36f1a1');
+  send({ t:'hb', n:S.name, hp:S.hp });
 }
-function send(m){ try { if (S.conn && S.conn.open) S.conn.send(m); } catch(e){} }
-function onData(m){
+function waiting(joined){
+  status((joined ? 'Estás en la partida ' : 'Código de partida: ') + '<b>' + S.code + '</b><br>Esperando rival…');
+}
+function activePlayers(){ const now = performance.now(); return [...players.entries()].filter(([, p]) => now - p.last < NET.goneMs); }
+function rivalOnline(){ const p = S.oppId && players.get(S.oppId); return !!p && performance.now() - p.last < NET.goneMs; }
+
+function heartbeat(){
+  send({ t:'hb', n:S.name, hp:S.hp });
+  if (S.oppId && !rivalOnline() && !S.rivGoneShown) {
+    S.rivGoneShown = true; status('Tu rival se ha desconectado. Esperando a que vuelva…');
+  }
+}
+function send(m){
+  if (!clients.length) return;
+  m.f = myId; m.s = ++seq;
+  const payload = JSON.stringify(m);
+  for (const c of clients) if (c.connected) { try { c.publish(TOPIC + S.code, payload, { qos: 0 }); } catch(e){} }
+}
+function onRaw(buf){
+  if (!buf || buf.length > 600) return;
+  let m; try { m = JSON.parse(new TextDecoder().decode(buf)); } catch(e) { return; }
   if (!m || typeof m !== 'object' || Array.isArray(m) || typeof m.t !== 'string') return;
+  if (typeof m.f !== 'string' || !/^[a-z2-7]{8}$/.test(m.f) || m.f === myId || !Number.isInteger(m.s)) return;
+  const key = m.f + ':' + m.s;                // el mismo mensaje llega por los dos servidores
+  if (dedupe.has(key)) return;
+  dedupe.add(key); dedupeQ.push(key); if (dedupeQ.length > 400) dedupe.delete(dedupeQ.shift());
+  const isNew = !players.has(m.f);
+  const p = players.get(m.f) || { name:'Rival', hp:CFG.maxHp, last:0 };
+  p.last = performance.now(); players.set(m.f, p);
+  if (m.t === 'bye') { p.last = 0; return; }
+  if (m.t === 'hb') { p.name = cleanName(m.n); p.hp = Math.max(0, Math.min(CFG.maxHp, Number(m.hp) || 0)); }
+  if (!S.oppId) {
+    if (S.joinPending || S.mode !== 'host' && !isNew) return;   // quien se une decide tras escuchar unos segundos
+    if (activePlayers().length > 1) return;                      // de momento, partidas de 2
+    if (m.t === 'hb') lockRival(m.f);
+    return;
+  }
+  if (m.f !== S.oppId) return;
+  if (S.rivGoneShown) { S.rivGoneShown = false; status(''); }
+  onData(m);
+}
+function onData(m){
   switch (m.t) {
-    case 'hello':
-      S.rivName = String(m.name || '').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e]/g, '').trim().slice(0, 14) || 'Rival';
-      $('rivName').textContent = S.rivName;
-      status(''); sfx('ready'); pop('¡' + S.rivName + ' ha entrado!', '#36f1a1');
+    case 'hb': {
+      const p = players.get(m.f);
+      S.rivHp = p.hp; hpUI();
+      if (p.name !== S.rivName) { S.rivName = p.name; $('rivName').textContent = p.name; }
       break;
+    }
     case 'hit': {
+      if (m.to !== myId) break;
       if (typeof m.w !== 'string' || !Object.hasOwn(WEAPONS, m.w)) break;   // solo armas conocidas
       const w = WEAPONS[m.w], now = performance.now();
       if (now - S.lastHitIn < w.fireMs * 0.8) break;   // ignora ráfagas imposibles
       S.lastHitIn = now;
       takeHit(m.head === true ? w.head : w.dmg, m.head === true); break;
     }
-    case 'state': S.rivHp = Math.max(0, Math.min(CFG.maxHp, Number(m.hp) || 0)); hpUI(); break;
     case 'dead':
+      if (m.by !== myId) break;
       S.myK++; S.rivHp = 0; hpUI(); scoreUI(); pop('¡ELIMINADO!', '#ff2d55'); sfx('kill');
       if (S.myK >= CFG.win) gameOver(true);
       break;
     case 'restart': resetMatch(); pop('¡Revancha!', '#36f1a1'); break;
-    case 'full': leave(); msg('Esa partida ya está llena.'); break;
   }
+}
+function netClose(){
+  clearInterval(hbTimer);
+  try { send({ t:'bye' }); } catch(e){}
+  const cs = clients; clients = [];
+  setTimeout(() => cs.forEach(c => { try { c.end(true); } catch(e){} }), 150);
 }
 
 /* ---------- sonido sintetizado ---------- */

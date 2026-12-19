@@ -1,6 +1,6 @@
 Librerías incluidas sin modificar:
 - tf.min.js — TensorFlow.js 4.22.0 (Apache License 2.0) https://github.com/tensorflow/tfjs
 - coco-ssd.min.js — @tensorflow-models/coco-ssd 2.2.3 (Apache License 2.0) https://github.com/tensorflow/tfjs-models
-- peerjs.min.js — PeerJS 1.5.4 (MIT License) https://github.com/peers/peerjs
+- mqtt.min.js — MQTT.js 5.10.1 (MIT License) https://github.com/mqttjs/MQTT.js
 - three.min.js — Three.js r160 (MIT License) https://github.com/mrdoob/three.js
 - fonts/ — Chakra Petch (SIL Open Font License 1.1) vía @fontsource
