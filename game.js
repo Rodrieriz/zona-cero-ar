@@ -8,7 +8,7 @@ const S = {
   mode:null, peer:null, conn:null, model:null, stream:null,
   hp:CFG.maxHp, rivHp:CFG.maxHp, myK:0, rivK:0, ammo:CFG.mag, reloading:false,
   lastShot:0, dead:false, shieldUntil:0, preds:[], predT:0, busy:false,
-  name:'', rivName:'Rival', lastHitIn:0, code:null, over:false, soloHits:0, audio:null, wake:null
+  name:'', rivName:'Rival', lastHitIn:0, code:null, ads:false, gunInit:false, over:false, soloHits:0, audio:null, wake:null
 };
 
 try { $('name').value = localStorage.getItem('zc-name') || ''; } catch(e){}
@@ -49,6 +49,7 @@ async function start(mode, code){
   try { await document.documentElement.requestFullscreen?.(); } catch(e){}
   try { S.wake = await navigator.wakeLock?.request('screen'); } catch(e){}
   resetMatch();
+  if (!S.gunInit && window.Gun3D) S.gunInit = Gun3D.init($('gun3d'));
   $('meName').textContent = S.name;
   if (mode === 'solo') {
     $('rivName').textContent = 'Impactos: 0'; $('rivBar').classList.add('hide');
@@ -94,7 +95,8 @@ async function loop(){
 function mapper(){
   const v = $('cam'), W = innerWidth, H = innerHeight, vw = v.videoWidth || W, vh = v.videoHeight || H;
   const s = Math.max(W / vw, H / vh), ox = (W - vw * s) / 2, oy = (H - vh * s) / 2;
-  return b => ({ x: b[0] * s + ox, y: b[1] * s + oy, w: b[2] * s, h: b[3] * s });
+  const z = S.ads ? 1.35 : 1, cx = W / 2, cy = H / 2;
+  return b => ({ x: (b[0] * s + ox - cx) * z + cx, y: (b[1] * s + oy - cy) * z + cy, w: b[2] * s * z, h: b[3] * s * z });
 }
 function target(){
   if (performance.now() - S.predT > 600) return null;
@@ -133,6 +135,13 @@ $('game').addEventListener('pointerdown', e => {
   fire();
 });
 $('reload').onclick = () => reload();
+$('aim').onclick = () => setAds(!S.ads);
+function setAds(on){
+  S.ads = !!on;
+  $('game').classList.toggle('ads', S.ads); $('aim').classList.toggle('on', S.ads);
+  $('aim').textContent = S.ads ? 'Cadera' : 'Apuntar';
+  window.Gun3D?.setAds(S.ads); draw();
+}
 
 function fire(){
   if (S.dead || S.over || S.reloading) return;
@@ -142,7 +151,8 @@ function fire(){
   S.lastShot = now; S.ammo--; ammoUI();
   sfx('shot'); kick();
   const t = target();
-  if (t) {
+  if (t && S.mode !== 'solo' && !(S.conn && S.conn.open)) { pop('Sin rival conectado', '#ffd60a'); }
+  else if (t) {
     const dmg = t.head ? CFG.headDmg : CFG.dmg;
     hitmarker(t.head); pop((t.head ? '¡CABEZA! ' : '') + '-' + dmg, t.head ? '#ffd60a' : '#fff');
     sfx('tick');
@@ -153,7 +163,7 @@ function fire(){
 }
 function reload(){
   if (S.reloading || S.ammo === CFG.mag || S.dead) return;
-  S.reloading = true; ammoUI(); sfx('reload');
+  S.reloading = true; ammoUI(); sfx('reload'); window.Gun3D?.reload(CFG.reloadMs);
   setTimeout(() => { S.reloading = false; S.ammo = CFG.mag; ammoUI(); }, CFG.reloadMs);
 }
 function ammoUI(){
@@ -161,12 +171,7 @@ function ammoUI(){
   a.classList.toggle('rl', S.reloading);
   a.innerHTML = S.reloading ? 'RECARGANDO…' : S.ammo + '<small>/' + CFG.mag + '</small>';
 }
-function kick(){
-  const gun = $('gun'), f = $('flash'), r = $('muz').getBoundingClientRect();
-  f.style.left = (r.left + r.width / 2) + 'px'; f.style.top = (r.top + r.height / 2) + 'px';
-  gun.classList.add('kick'); f.classList.add('on');
-  setTimeout(() => { gun.classList.remove('kick'); f.classList.remove('on'); }, 70);
-}
+function kick(){ window.Gun3D?.fire(); }
 function hitmarker(head){
   const h = $('hm'); h.classList.remove('on','head'); void h.offsetWidth;
   h.classList.add('on'); if (head) h.classList.add('head');
@@ -227,7 +232,7 @@ $('bAgain').onclick = () => { resetMatch(); send({ t:'restart' }); };
 $('bExit').onclick = $('quit').onclick = () => leave();
 
 function leave(){
-  netDone();
+  netDone(); setAds(false);
   try { S.conn?.close(); S.peer?.destroy(); } catch(e){}
   S.conn = S.peer = null;
   S.stream?.getTracks().forEach(t => t.stop());

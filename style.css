@@ -77,18 +77,19 @@ button,input{font:inherit;color:inherit}
 #ammo small{font-size:15px;opacity:.7}
 #ammo.rl{color:#ffd60a;font-size:18px}
 .ui{pointer-events:auto}
-#reload,#quit{border:0;border-radius:12px;background:var(--glass);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);padding:12px 14px;font-size:15px;font-weight:700;min-height:46px}
+#reload,#quit,#aim{border:0;border-radius:12px;background:var(--glass);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);padding:12px 14px;font-size:15px;font-weight:700;min-height:46px}
 #quit{position:absolute;right:14px;top:calc(84px + env(safe-area-inset-top));padding:8px 12px;min-height:40px;font-size:13px}
 
-/* gun */
-#gun{position:absolute;right:2%;bottom:0;width:58vmin;max-width:340px;pointer-events:none;transform-origin:80% 90%;transform:rotate(16deg);transition:transform .12s ease-out}
-#gun.kick{transform:translate(4%,6%) rotate(10deg);transition:none}
-#flash{position:absolute;pointer-events:none;width:90px;height:90px;border-radius:50%;
-  background:radial-gradient(circle,#fff 0%,#ffe066 30%,rgba(255,120,0,.6) 55%,transparent 72%);opacity:0;transform:translate(-50%,-50%)}
-#flash.on{opacity:1}
+/* arma 3D y apuntado */
+#gun3d{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#cam{transition:transform .2s ease-out}
+#game.ads #cam{transform:scale(1.35)}
+#xh{transition:opacity .15s}
+#game.ads #xh{opacity:0}
+#aim.on{background:var(--acc)}
 
 #over{position:absolute;inset:0;background:rgba(5,6,10,.88);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px;text-align:center}
 #over h2{font-size:44px}
 #loading{position:absolute;left:50%;bottom:45%;transform:translateX(-50%);font-size:15px;background:var(--glass);padding:10px 14px;border-radius:12px}
 
-.spacer{width:40%}
+
