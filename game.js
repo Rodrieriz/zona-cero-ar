@@ -407,7 +407,7 @@ function onData(m){
     }
     case 'hit': {
       if (m.to !== myId) break;
-      if (typeof m.w !== 'string' || !Object.hasOwn(WEAPONS, m.w)) break;   // solo armas conocidas
+      if (typeof m.w !== 'string' || !Object.prototype.hasOwnProperty.call(WEAPONS, m.w)) break;   // solo armas conocidas
       const w = WEAPONS[m.w], now = performance.now();
       if (now - S.lastHitIn < w.fireMs * 0.8) break;   // ignora ráfagas imposibles
       S.lastHitIn = now;
@@ -469,6 +469,15 @@ document.addEventListener('visibilitychange', async () => {
   if (document.visibilityState === 'visible' && !$('game').classList.contains('hide')) {
     try { S.wake = await navigator.wakeLock?.request('screen'); } catch(e){}
     initAudio();
+    // Safari para la cámara al salir de la app: se reanuda o se vuelve a pedir
+    const v = $('cam'), track = S.stream?.getVideoTracks()[0];
+    if (!track || track.readyState === 'ended') {
+      try {
+        S.stream = await navigator.mediaDevices.getUserMedia({ audio:false, video:{ facingMode:{ideal:'environment'}, width:{ideal:1280}, height:{ideal:720} } });
+        v.srcObject = S.stream;
+      } catch(e) { status('Se ha perdido la cámara. Sal y vuelve a entrar.'); }
+    }
+    try { await v.play(); } catch(e){}
   }
 });
 }
