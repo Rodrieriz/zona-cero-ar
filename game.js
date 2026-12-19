@@ -1,12 +1,21 @@
 "use strict";
 {
 const $ = id => document.getElementById(id);
-const CFG = { maxHp:100, dmg:25, headDmg:50, mag:12, reloadMs:1600, fireMs:220, win:5, respawnMs:5000, shieldMs:2000, minScore:0.45 };
+const CFG = { maxHp:100, win:5, respawnMs:5000, shieldMs:2000, minScore:0.45, swapMs:450 };
+/* Armas: daño normal / a la cabeza. El daño lo calcula siempre el móvil que lo recibe con esta tabla. */
+const WEAPONS = {
+  rifle:  { name:'Fusil de asalto', mag:30, reserve:120, fireMs:110,  auto:true,  dmg:20, head:40,  reloadMs:2000, zoom:1.35, hipMiss:0,   snd:'rifle' },
+  pistol: { name:'Pistola',         mag:12, reserve:48,  fireMs:220,  auto:false, dmg:25, head:50,  reloadMs:1400, zoom:1.2,  hipMiss:0,   snd:'pistol' },
+  sniper: { name:'Francotirador',   mag:5,  reserve:20,  fireMs:1300, auto:false, dmg:80, head:100, reloadMs:2600, zoom:2.6,  hipMiss:0.7, snd:'sniper' }
+};
+const ORDER = ['rifle', 'pistol', 'sniper'];
+const W = () => WEAPONS[S.wpn];
+const fullAmmo = () => Object.fromEntries(ORDER.map(k => [k, { mag:WEAPONS[k].mag, res:WEAPONS[k].reserve }]));
 const PREFIX = 'zonacero-ar-v1-';
 
 const S = {
   mode:null, peer:null, conn:null, model:null, stream:null,
-  hp:CFG.maxHp, rivHp:CFG.maxHp, myK:0, rivK:0, ammo:CFG.mag, reloading:false,
+  hp:CFG.maxHp, rivHp:CFG.maxHp, myK:0, rivK:0, wpn:'rifle', ammo:fullAmmo(), reloading:false, reloadTimer:0, switching:false, trigger:false, autoTimer:0, lightTimer:0,
   lastShot:0, dead:false, shieldUntil:0, preds:[], predT:0, busy:false,
   name:'', rivName:'Rival', lastHitIn:0, code:null, ads:false, gunInit:false, over:false, soloHits:0, audio:null, wake:null
 };
@@ -50,6 +59,7 @@ async function start(mode, code){
   try { S.wake = await navigator.wakeLock?.request('screen'); } catch(e){}
   resetMatch();
   if (!S.gunInit && window.Gun3D) S.gunInit = Gun3D.init($('gun3d'));
+  clearInterval(S.lightTimer); S.lightTimer = setInterval(sampleLight, 500);
   $('meName').textContent = S.name;
   if (mode === 'solo') {
     $('rivName').textContent = 'Impactos: 0'; $('rivBar').classList.add('hide');
@@ -95,7 +105,7 @@ async function loop(){
 function mapper(){
   const v = $('cam'), W = innerWidth, H = innerHeight, vw = v.videoWidth || W, vh = v.videoHeight || H;
   const s = Math.max(W / vw, H / vh), ox = (W - vw * s) / 2, oy = (H - vh * s) / 2;
-  const z = S.ads ? 1.35 : 1, cx = W / 2, cy = H / 2;
+  const z = S.ads ? WEAPONS[S.wpn].zoom : 1, cx = W / 2, cy = H / 2;
   return b => ({ x: (b[0] * s + ox - cx) * z + cx, y: (b[1] * s + oy - cy) * z + cy, w: b[2] * s * z, h: b[3] * s * z });
 }
 function target(){
@@ -129,49 +139,96 @@ function draw(){
   }
 }
 
-/* ---------- shooting ---------- */
+/* ---------- disparo, armas y munición ---------- */
 $('game').addEventListener('pointerdown', e => {
   if (e.target.closest('.ui')) return;
-  fire();
+  S.trigger = true; shoot();
+  clearInterval(S.autoTimer);
+  if (W().auto) S.autoTimer = setInterval(() => { if (S.trigger) shoot(); }, W().fireMs);
 });
+function releaseTrigger(){ S.trigger = false; clearInterval(S.autoTimer); }
+addEventListener('pointerup', releaseTrigger);
+addEventListener('pointercancel', releaseTrigger);
+addEventListener('blur', releaseTrigger);
+
 $('reload').onclick = () => reload();
 $('aim').onclick = () => setAds(!S.ads);
+$('wpn').onclick = () => switchWeapon();
+function applyView(){
+  $('game').classList.toggle('ads', S.ads);
+  $('game').classList.toggle('scoped', S.ads && S.wpn === 'sniper');
+  $('cam').style.transform = S.ads ? 'scale(' + W().zoom + ')' : '';
+  draw();
+}
 function setAds(on){
   S.ads = !!on;
-  $('game').classList.toggle('ads', S.ads); $('aim').classList.toggle('on', S.ads);
+  $('aim').classList.toggle('on', S.ads);
   $('aim').textContent = S.ads ? 'Cadera' : 'Apuntar';
-  window.Gun3D?.setAds(S.ads); draw();
+  window.Gun3D?.setAds(S.ads); applyView();
+}
+function switchWeapon(){
+  if (S.switching || S.dead || S.over) return;
+  releaseTrigger();
+  clearTimeout(S.reloadTimer); S.reloading = false;
+  const next = ORDER[(ORDER.indexOf(S.wpn) + 1) % ORDER.length];
+  S.switching = true; window.Gun3D?.setWeapon(next); sfx('swap');
+  setTimeout(() => { S.wpn = next; ammoUI(); applyView(); }, CFG.swapMs / 2);
+  setTimeout(() => { S.switching = false; }, CFG.swapMs);
 }
 
-function fire(){
-  if (S.dead || S.over || S.reloading) return;
-  const now = performance.now();
-  if (now - S.lastShot < CFG.fireMs) return;
-  if (S.ammo <= 0) { sfx('empty'); reload(); return; }
-  S.lastShot = now; S.ammo--; ammoUI();
-  sfx('shot'); kick();
-  const t = target();
-  if (t && S.mode !== 'solo' && !(S.conn && S.conn.open)) { pop('Sin rival conectado', '#ffd60a'); }
+function shoot(){
+  if (S.dead || S.over || S.reloading || S.switching) return;
+  const w = W(), a = S.ammo[S.wpn], now = performance.now();
+  if (now - S.lastShot < w.fireMs * 0.95) return;
+  if (a.mag <= 0) { releaseTrigger(); sfx('empty'); reload(); return; }
+  S.lastShot = now; a.mag--; ammoUI();
+  sfx(w.snd); window.Gun3D?.fire();
+  let t = target();
+  if (t && !S.ads && w.hipMiss && Math.random() < w.hipMiss) t = null;   // el francotirador sin apuntar falla mucho
+  if (t && S.mode !== 'solo' && !(S.conn && S.conn.open)) pop('Sin rival conectado', '#ffd60a');
   else if (t) {
-    const dmg = t.head ? CFG.headDmg : CFG.dmg;
+    const dmg = t.head ? w.head : w.dmg;
     hitmarker(t.head); pop((t.head ? '¡CABEZA! ' : '') + '-' + dmg, t.head ? '#ffd60a' : '#fff');
     sfx('tick');
     if (S.mode === 'solo') { S.soloHits++; $('rivName').textContent = 'Impactos: ' + S.soloHits; }
-    else send({ t:'hit', dmg, head:t.head });
+    else send({ t:'hit', w:S.wpn, head:t.head });
   }
-  if (S.ammo === 0) setTimeout(reload, 250);
+  if (a.mag === 0) { releaseTrigger(); setTimeout(reload, 250); }
 }
 function reload(){
-  if (S.reloading || S.ammo === CFG.mag || S.dead) return;
-  S.reloading = true; ammoUI(); sfx('reload'); window.Gun3D?.reload(CFG.reloadMs);
-  setTimeout(() => { S.reloading = false; S.ammo = CFG.mag; ammoUI(); }, CFG.reloadMs);
+  const id = S.wpn, w = WEAPONS[id], a = S.ammo[id];
+  if (S.reloading || S.switching || S.dead || a.mag === w.mag) return;
+  if (a.res <= 0) { pop('Sin munición', '#ffd60a'); return; }
+  S.reloading = true; ammoUI(); sfx('reload'); window.Gun3D?.reload(w.reloadMs);
+  S.reloadTimer = setTimeout(() => {
+    const take = Math.min(w.mag - a.mag, a.res);
+    a.mag += take; a.res -= take; S.reloading = false; ammoUI();
+  }, w.reloadMs);
 }
+let pipsFor = '';
 function ammoUI(){
-  const a = $('ammo');
-  a.classList.toggle('rl', S.reloading);
-  a.innerHTML = S.reloading ? 'RECARGANDO…' : S.ammo + '<small>/' + CFG.mag + '</small>';
+  const w = W(), a = S.ammo[S.wpn];
+  $('wName').textContent = w.name;
+  $('mag').textContent = a.mag; $('mag').classList.toggle('low', a.mag <= Math.ceil(w.mag * 0.3));
+  $('res').textContent = a.res;
+  if (pipsFor !== S.wpn) { $('pips').innerHTML = '<i></i>'.repeat(w.mag); pipsFor = S.wpn; }
+  [...$('pips').children].forEach((p, i) => p.classList.toggle('x', i >= a.mag));
+  $('wHint').textContent = S.reloading ? 'Recargando…' : (a.mag === 0 && a.res === 0 ? 'Sin munición' : 'Toca para cambiar');
+  $('wpn').classList.toggle('rl', S.reloading);
 }
-function kick(){ window.Gun3D?.fire(); }
+/* luz media de la cámara para que el arma 3D se integre con la escena */
+const lightCv = document.createElement('canvas'); lightCv.width = lightCv.height = 8;
+function sampleLight(){
+  const v = $('cam');
+  if (!window.Gun3D?.ok || v.readyState < 2) return;
+  try {
+    const g = lightCv.getContext('2d', { willReadFrequently:true }); g.drawImage(v, 0, 0, 8, 8);
+    const d = g.getImageData(0, 0, 8, 8).data; let r = 0, gr = 0, b = 0;
+    for (let i = 0; i < d.length; i += 4) { r += d[i]; gr += d[i+1]; b += d[i+2]; }
+    const n = d.length / 4 * 255; r /= n; gr /= n; b /= n;
+    Gun3D.setLight(0.299 * r + 0.587 * gr + 0.114 * b, r, gr, b);
+  } catch(e){}
+}
 function hitmarker(head){
   const h = $('hm'); h.classList.remove('on','head'); void h.offsetWidth;
   h.classList.add('on'); if (head) h.classList.add('head');
@@ -192,6 +249,7 @@ function takeHit(dmg, head){
   if (S.hp <= 0) die();
 }
 function die(){
+  releaseTrigger(); setAds(false);
   S.dead = true; S.rivK++; scoreUI(); send({ t:'dead' });
   if (S.rivK >= CFG.win) return gameOver(false);
   $('dead').classList.remove('hide');
@@ -204,7 +262,7 @@ function die(){
 }
 function respawn(){
   if (S.over) return;
-  S.dead = false; S.hp = CFG.maxHp; S.ammo = CFG.mag; S.reloading = false;
+  S.dead = false; S.hp = CFG.maxHp; S.ammo = fullAmmo(); S.reloading = false; clearTimeout(S.reloadTimer);
   S.shieldUntil = performance.now() + CFG.shieldMs;
   $('dead').classList.add('hide'); hpUI(); ammoUI(); send({ t:'state', hp:S.hp });
 }
@@ -216,7 +274,8 @@ function gameOver(won){
   sfx(won ? 'win' : 'lose');
 }
 function resetMatch(){
-  Object.assign(S, { hp:CFG.maxHp, rivHp:CFG.maxHp, myK:0, rivK:0, ammo:CFG.mag, reloading:false, dead:false, over:false, soloHits:0, shieldUntil:0 });
+  clearTimeout(S.reloadTimer);
+  Object.assign(S, { hp:CFG.maxHp, rivHp:CFG.maxHp, myK:0, rivK:0, ammo:fullAmmo(), reloading:false, dead:false, over:false, soloHits:0, shieldUntil:0 });
   $('over').classList.add('hide'); $('dead').classList.add('hide');
   hpUI(); scoreUI(); ammoUI();
 }
@@ -232,7 +291,7 @@ $('bAgain').onclick = () => { resetMatch(); send({ t:'restart' }); };
 $('bExit').onclick = $('quit').onclick = () => leave();
 
 function leave(){
-  netDone(); setAds(false);
+  netDone(); releaseTrigger(); setAds(false); clearInterval(S.lightTimer);
   try { S.conn?.close(); S.peer?.destroy(); } catch(e){}
   S.conn = S.peer = null;
   S.stream?.getTracks().forEach(t => t.stop());
@@ -325,10 +384,11 @@ function onData(m){
       status(''); sfx('ready'); pop('¡' + S.rivName + ' ha entrado!', '#36f1a1');
       break;
     case 'hit': {
-      const now = performance.now();
-      if (now - S.lastHitIn < CFG.fireMs * 0.8) break;   // ignora ráfagas imposibles
+      if (typeof m.w !== 'string' || !Object.hasOwn(WEAPONS, m.w)) break;   // solo armas conocidas
+      const w = WEAPONS[m.w], now = performance.now();
+      if (now - S.lastHitIn < w.fireMs * 0.8) break;   // ignora ráfagas imposibles
       S.lastHitIn = now;
-      takeHit(m.head === true ? CFG.headDmg : CFG.dmg, m.head === true); break;
+      takeHit(m.head === true ? w.head : w.dmg, m.head === true); break;
     }
     case 'state': S.rivHp = Math.max(0, Math.min(CFG.maxHp, Number(m.hp) || 0)); hpUI(); break;
     case 'dead':
@@ -361,7 +421,10 @@ function sfx(kind){
     s.buffer = b; g.gain.value = vol; s.connect(fl); fl.connect(g); g.connect(out); s.start(t);
   };
   switch (kind) {
-    case 'shot': noise(.18, .5, 2500); tone(900, 120, .12, 'sawtooth', .18); break;
+    case 'rifle': noise(.12, .45, 3200); tone(700, 90, .08, 'sawtooth', .16); break;
+    case 'pistol': noise(.16, .5, 2400); tone(950, 140, .1, 'sawtooth', .18); break;
+    case 'sniper': noise(.6, .85, 1500); tone(220, 40, .45, 'sawtooth', .3); break;
+    case 'swap': tone(280, 520, .07, 'triangle', .12); break;
     case 'tick': tone(1800, 1600, .06, 'square', .12); break;
     case 'hurt': tone(160, 60, .3, 'sawtooth', .3); noise(.2, .3, 600); break;
     case 'empty': tone(300, 280, .04, 'square', .1); break;

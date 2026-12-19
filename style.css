@@ -83,7 +83,6 @@ button,input{font:inherit;color:inherit}
 /* arma 3D y apuntado */
 #gun3d{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 #cam{transition:transform .2s ease-out}
-#game.ads #cam{transform:scale(1.35)}
 #xh{transition:opacity .15s}
 #game.ads #xh{opacity:0}
 #aim.on{background:var(--acc)}
@@ -93,3 +92,27 @@ button,input{font:inherit;color:inherit}
 #loading{position:absolute;left:50%;bottom:45%;transform:translateX(-50%);font-size:15px;background:var(--glass);padding:10px 14px;border-radius:12px}
 
 
+
+/* munición estilo shooter, abajo a la derecha */
+.btns{display:flex;flex-direction:column;gap:8px}
+#wpn{border:0;color:#fff;font:inherit;text-align:right;background:linear-gradient(90deg,rgba(10,12,16,0),rgba(10,12,16,.65) 35%);
+  padding:10px 14px 10px 44px;border-radius:12px;display:flex;flex-direction:column;align-items:flex-end;gap:3px;min-width:180px;cursor:pointer}
+#wName{font-size:13px;font-weight:700;text-transform:uppercase;opacity:.9}
+.ac{display:flex;align-items:baseline;gap:8px}
+#mag{font-size:42px;line-height:.95}
+#mag.low{color:var(--acc)}
+#res{font-style:normal;font-size:18px;opacity:.65}
+#pips{display:flex;gap:2px;justify-content:flex-end;flex-wrap:wrap;max-width:180px}
+#pips i{width:3px;height:12px;background:#fff;border-radius:1px}
+#pips i.x{opacity:.18}
+#wHint{font-size:11px;opacity:.6}
+#wpn.rl #wHint{color:#ffd60a;opacity:1}
+/* visor del francotirador */
+#scope{position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity .1s;
+  background:radial-gradient(circle at 50% 50%,transparent 0,transparent min(44vw,44vh),#000 calc(min(44vw,44vh) + 2px))}
+#game.scoped #scope{opacity:1;transition-delay:.18s}
+#game.scoped #xh{opacity:0}
+#scope::before,#scope::after{content:"";position:absolute;background:rgba(0,0,0,.85)}
+#scope::before{left:0;right:0;top:50%;height:2px;margin-top:-1px}
+#scope::after{top:0;bottom:0;left:50%;width:2px;margin-left:-1px}
+#scope i{position:absolute;left:50%;top:50%;width:6px;height:6px;margin:-3px 0 0 -3px;border-radius:50%;background:#ff2533}
