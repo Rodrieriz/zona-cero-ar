@@ -8,7 +8,7 @@ const S = {
   mode:null, peer:null, conn:null, model:null, stream:null,
   hp:CFG.maxHp, rivHp:CFG.maxHp, myK:0, rivK:0, ammo:CFG.mag, reloading:false,
   lastShot:0, dead:false, shieldUntil:0, preds:[], predT:0, busy:false,
-  name:'', rivName:'Rival', lastHitIn:0, over:false, soloHits:0, audio:null, wake:null
+  name:'', rivName:'Rival', lastHitIn:0, code:null, over:false, soloHits:0, audio:null, wake:null
 };
 
 try { $('name').value = localStorage.getItem('zc-name') || ''; } catch(e){}
@@ -227,6 +227,7 @@ $('bAgain').onclick = () => { resetMatch(); send({ t:'restart' }); };
 $('bExit').onclick = $('quit').onclick = () => leave();
 
 function leave(){
+  netDone();
   try { S.conn?.close(); S.peer?.destroy(); } catch(e){}
   S.conn = S.peer = null;
   S.stream?.getTracks().forEach(t => t.stop());
@@ -238,31 +239,76 @@ function leave(){
 /* ---------- networking (PeerJS, móvil a móvil) ---------- */
 function status(html){ const s = $('status'); s.classList.toggle('hide', !html); s.innerHTML = html || ''; }
 
-function connect(mode, code){
+/* Servidores públicos y gratuitos para atravesar routers y redes móviles.
+   No son claves tuyas: los credenciales TURN son los públicos que publica PeerJS. */
+const PEER_OPTS = { config: { iceServers: [
+  { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] },
+  { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' }
+] } };
+const NET = { brokerMs: 10000, linkMs: 15000, tries: 3 };
+let netTimer = null;
+function netWait(ms, onTimeout){ clearTimeout(netTimer); netTimer = setTimeout(onTimeout, ms); }
+function netDone(){ clearTimeout(netTimer); netTimer = null; }
+
+function connect(mode, code, attempt){
+  attempt = attempt || 1;
+  netDone();
+  try { S.peer?.destroy(); } catch(e){}
+  S.conn = null;
   if (mode === 'host') {
-    const c = randCode();
-    S.peer = new Peer(PREFIX + c);
-    S.peer.on('open', () => status('Código de partida: <b>' + c + '</b><br>Esperando rival…'));
-    S.peer.on('connection', conn => {
+    const c = code || randCode();
+    S.code = c;
+    status('Conectando con el servidor…');
+    S.peer = new Peer(PREFIX + c, PEER_OPTS);
+    const peer = S.peer;
+    netWait(NET.brokerMs, () => retry('host', c, attempt, 'El servidor de emparejamiento tarda en responder.'));
+    peer.on('open', () => { if (S.peer !== peer) return; netDone(); status('Código de partida: <b>' + c + '</b><br>Esperando rival…'); });
+    peer.on('connection', conn => {
+      if (S.peer !== peer) return;
       if (S.conn && S.conn.open) { conn.on('open', () => { conn.send({ t:'full' }); setTimeout(() => conn.close(), 300); }); return; }
+      status('Conectando con tu rival…');
       wire(conn);
+      netWait(NET.linkMs, () => {
+        if (S.conn && S.conn.open) return;
+        try { conn.close(); } catch(e){}
+        S.conn = null;
+        status('Código de partida: <b>' + c + '</b><br>No se pudo enlazar. Que tu rival vuelva a pulsar «Unirme».');
+      });
     });
   } else {
-    S.peer = new Peer();
-    S.peer.on('open', () => { status('Conectando a ' + code + '…'); wire(S.peer.connect(PREFIX + code, { reliable:true })); });
+    status('Conectando con el servidor…');
+    S.peer = new Peer(PEER_OPTS);
+    const peer = S.peer;
+    netWait(NET.brokerMs, () => retry('join', code, attempt, 'El servidor de emparejamiento tarda en responder.'));
+    peer.on('open', () => {
+      if (S.peer !== peer) return;
+      status('Buscando la partida ' + code + '…');
+      wire(peer.connect(PREFIX + code, { reliable:true }));
+      netWait(NET.linkMs, () => retry('join', code, attempt, 'No se pudo enlazar los dos móviles.'));
+    });
   }
-  S.peer.on('error', err => {
-    if (err.type === 'unavailable-id') { S.peer.destroy(); return connect('host'); }
-    if (err.type === 'peer-unavailable') { leave(); return msg('No existe ninguna partida con ese código.'); }
-    status('Problema de conexión (' + err.type + '). Prueba a salir y entrar de nuevo.');
+  const peer = S.peer;
+  peer.on('error', err => {
+    if (S.peer !== peer) return;
+    if (err.type === 'unavailable-id') return connect('host', null, attempt);
+    if (err.type === 'peer-unavailable') { netDone(); leave(); return msg('No existe ninguna partida con ese código.'); }
+    if (['network','server-error','socket-error','socket-closed','webrtc'].includes(err.type)) return retry(mode, mode === 'host' ? S.code : code, attempt, 'Fallo de red.');
+    status('Problema de conexión (' + err.type + '). Sal y vuelve a entrar.');
   });
-  S.peer.on('disconnected', () => { try { S.peer.reconnect(); } catch(e){} });
+  peer.on('disconnected', () => { try { if (S.peer === peer && !peer.destroyed) peer.reconnect(); } catch(e){} });
+}
+function retry(mode, code, attempt, why){
+  netDone();
+  if ($('game').classList.contains('hide')) return;
+  if (attempt < NET.tries) { status(why + ' Reintentando (' + (attempt + 1) + '/' + NET.tries + ')…'); setTimeout(() => connect(mode, code, attempt + 1), 800); }
+  else status(why + '<br>Probad los dos en la misma Wi-Fi o salid y volved a entrar.');
 }
 function wire(conn){
   S.conn = conn;
-  conn.on('open', () => { send({ t:'hello', name:S.name }); });
+  conn.on('open', () => { netDone(); send({ t:'hello', name:S.name }); });
   conn.on('data', onData);
-  conn.on('close', () => { if (!$('game').classList.contains('hide')) status('Tu rival se ha desconectado.'); S.conn = null; });
+  conn.on('error', () => {});
+  conn.on('close', () => { if (S.conn === conn) { S.conn = null; if (!$('game').classList.contains('hide')) status('Tu rival se ha desconectado.'); } });
 }
 function send(m){ try { if (S.conn && S.conn.open) S.conn.send(m); } catch(e){} }
 function onData(m){
