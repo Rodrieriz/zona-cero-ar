@@ -297,6 +297,7 @@ window.Gun3D = {
   fire(){ const k = POSE[cur].kick * (ads ? 0.6 : 1); recoil = Math.min(recoil + k, 0.12); recoilV = 0; flashUntil = performance.now() + 50; },
   reload(ms){ reloadMs = ms; reloadUntil = performance.now() + ms; },
   setAds(on){ ads = !!on; },
+  setQuality(q){ if (renderer && q === 'low') { renderer.setPixelRatio(1); size(); } },
   /* luz media de la cámara (0..1) para que el arma se integre con la escena real */
   setLight(lum, r, g, b){
     expoTarget = 0.55 + Math.min(1, Math.max(0, lum)) * 0.9;

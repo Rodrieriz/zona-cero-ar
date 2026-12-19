@@ -9,13 +9,19 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>Zona Cero AR</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
 
 <section id="lobby">
+  <div id="inapp" class="warn hide">
+    <b>Abre esta web en Safari o Chrome.</b>
+    <span>Dentro de WhatsApp, Instagram y otras apps la cámara no suele funcionar.</span>
+    <span id="linkTxt"></span>
+    <button class="btn alt" id="bCopy">Copiar enlace</button>
+  </div>
   <h1>ZONA<br><span>CERO</span> AR</h1>
-  <p class="sub">Laser tag con el móvil. Apunta a tu rival con la cámara y dispara.</p>
+  <p class="sub">Laser tag con el móvil, de 2 a 8 jugadores. Todos contra todos o por equipos.</p>
   <div class="field">
     <label for="name">Tu nombre</label>
     <input id="name" maxlength="14" placeholder="Jugador" autocomplete="off">
@@ -27,9 +33,9 @@
   </div>
   <button class="btn ghost" id="bSolo">Práctica (solo)</button>
   <div id="lobbyMsg"></div>
-  <p class="tips">Funciona mejor con buena luz y el rival de cuerpo entero a 2–8 m.
-  Toca la pantalla para disparar. Ganas con 5 eliminaciones.<br>
-  Un tiro a la cabeza quita el doble. Juega en un sitio despejado y mira por dónde andas.</p>
+  <p class="tips">Funciona mejor con buena luz y los rivales de cuerpo entero a 2–10 m.
+  Con más de 2 jugadores el juego os reconoce por la ropa: cuanto más distinta, mejor.<br>
+  Juega en un sitio despejado y mira por dónde andas.</p>
 </section>
 
 <section id="game" class="hide">
@@ -44,10 +50,11 @@
 
   <div class="hud" id="top">
     <div class="card pl"><div class="nm" id="meName">Tú</div><div class="bar" id="meBar"><b></b></div></div>
-    <div class="card" id="score">0 – 0<small>de 5</small></div>
-    <div class="card pl" id="rivCard"><div class="nm" id="rivName">Rival</div><div class="bar" id="rivBar"><b></b></div></div>
+    <button class="card ui" id="score">SALA</button>
+    <div class="card pl hide" id="rivCard"><div class="nm" id="rivName">Rival</div><div class="bar" id="rivBar"><b></b></div></div>
   </div>
   <div id="status" class="card"></div>
+  <div id="feed"></div>
   <button id="quit" class="ui">Salir</button>
 
   <div class="hud" id="bottom">
@@ -57,20 +64,30 @@
 
   <div id="loading" class="hide">Cargando visión…</div>
   <div id="dead" class="hide"><b>ELIMINADO</b><span id="deadTxt">Reapareces en 5</span></div>
-  <div id="over" class="hide">
+  <div id="room" class="hide ui"><div class="sheet" id="roomBody"></div></div>
+  <div id="reg" class="hide">
+    <p>Pon a un jugador en la mira, de cuerpo entero, y toca su nombre.</p>
+    <div id="regChips"></div>
+    <button class="btn ui" id="regDone">Listo</button>
+  </div>
+  <div id="board" class="hide ui"><div class="sheet"><h3>Marcador</h3><div id="boardBody"></div><p class="hint">Toca para cerrar</p></div></div>
+  <div id="over" class="hide ui">
     <h2 id="overT">¡VICTORIA!</h2>
     <p id="overS"></p>
-    <button class="btn ui" id="bAgain">Revancha</button>
+    <div id="overBoard"></div>
+    <button class="btn ui" id="bRoom">Volver a la sala</button>
+    <p id="overWait" class="hint">Esperando a que vuelvan a la sala…</p>
     <button class="btn ghost ui" id="bExit">Salir</button>
   </div>
 </section>
 
-<script src="vendor/pre.js"></script>
-<script src="vendor/tf.min.js"></script>
-<script src="vendor/coco-ssd.min.js"></script>
-<script src="vendor/mqtt.min.js"></script>
-<script src="vendor/three.min.js"></script>
-<script src="gun3d.js"></script>
-<script src="game.js"></script>
+<script src="vendor/pre.js?v=5"></script>
+<script src="vendor/tf.min.js?v=5"></script>
+<script src="vendor/coco-ssd.min.js?v=5"></script>
+<script src="vendor/mqtt.min.js?v=5"></script>
+<script src="vendor/three.min.js?v=5"></script>
+<script src="gun3d.js?v=5"></script>
+<script src="ident.js?v=5"></script>
+<script src="game.js?v=5"></script>
 </body>
 </html>

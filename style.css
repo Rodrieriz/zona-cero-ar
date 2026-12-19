@@ -87,7 +87,7 @@ button,input{font:inherit;color:inherit}
 #game.ads #xh{opacity:0}
 #aim.on{background:var(--acc)}
 
-#over{position:absolute;inset:0;background:rgba(5,6,10,.88);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px;text-align:center}
+#over{position:absolute;inset:0;background:rgba(5,6,10,.88);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px;text-align:center;overflow-y:auto}
 #over h2{font-size:44px}
 #loading{position:absolute;left:50%;bottom:45%;transform:translateX(-50%);font-size:15px;background:var(--glass);padding:10px 14px;border-radius:12px}
 
@@ -116,3 +116,51 @@ button,input{font:inherit;color:inherit}
 #scope::before{left:0;right:0;top:50%;height:2px;margin-top:-1px}
 #scope::after{top:0;bottom:0;left:50%;width:2px;margin-left:-1px}
 #scope i{position:absolute;left:50%;top:50%;width:6px;height:6px;margin:-3px 0 0 -3px;border-radius:50%;background:#ff2533}
+
+/* aviso de navegador interno */
+.warn{background:#3a2a00;border:1px solid #ffd60a;border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:8px;font-size:15px}
+.warn b{color:#ffd60a}
+#linkTxt{font-size:13px;opacity:.8;word-break:break-all;user-select:text;-webkit-user-select:text}
+#score{border:0;color:#fff;font:inherit;font-size:24px;font-weight:700;cursor:pointer}
+#score small{font-size:11px}
+/* feed de bajas */
+#feed{position:absolute;left:14px;top:calc(84px + env(safe-area-inset-top));display:flex;flex-direction:column;gap:4px;pointer-events:none;max-width:60%}
+#feed div{background:var(--glass);border-radius:8px;padding:4px 8px;font-size:13px;animation:fin .2s}
+@keyframes fin{from{opacity:0;transform:translateX(-8px)}}
+/* sala, marcador y registro */
+#room,#board{position:absolute;inset:0;background:rgba(5,6,10,.78);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);overflow-y:auto;
+  padding:calc(16px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom))}
+.sheet{max-width:520px;margin:0 auto;display:flex;flex-direction:column;gap:10px}
+.sheet h3{font-size:14px;opacity:.75;margin-top:6px}
+.code{text-align:center;background:#16171c;border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:2px}
+.code b{font-size:46px;letter-spacing:8px;color:#ffd60a;line-height:1.1}
+.code small{font-size:13px;opacity:.7}
+.seg{display:flex;gap:6px;flex-wrap:wrap}
+.seg button{flex:1;min-width:0;min-height:44px;border:1px solid #3a3d48;background:#16171c;border-radius:12px;font-weight:700;font-size:15px;padding:8px}
+.seg button.on{background:var(--acc);border-color:var(--acc)}
+.seg button.team{border-color:var(--tc)}
+.seg button.team.on{background:var(--tc)}
+.ro{background:#16171c;border-radius:12px;padding:10px 12px;font-weight:700}
+.plist{list-style:none;display:flex;flex-direction:column;gap:6px}
+.plist li{background:#16171c;border-radius:12px;padding:10px 12px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.plist li small{opacity:.6}
+.plist .ok,.plist .no{margin-left:auto;font-size:12px;font-weight:700}
+.plist .ok{color:var(--ok)}.plist .no{color:#ffd60a}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;flex:none}
+.hint{font-size:13px;opacity:.7;line-height:1.45}
+.wait{text-align:center;opacity:.8;padding:8px}
+#board .sheet{margin-top:40px}
+#board table,#over table{width:100%;border-collapse:collapse;font-size:15px}
+#board th,#board td,#over th,#over td{padding:8px 6px;text-align:left;border-bottom:1px solid #2a2c33}
+#board th:not(:first-child),#board td:not(:first-child),#over th:not(:first-child),#over td:not(:first-child){text-align:right;width:70px}
+tr.me td{color:#ffd60a}
+.teams{font-size:18px;text-align:center}
+#overBoard{width:100%;max-width:420px}
+#reg{position:absolute;left:0;right:0;bottom:0;padding:14px 14px calc(14px + env(safe-area-inset-bottom));background:linear-gradient(transparent,rgba(5,6,10,.9) 25%);display:flex;flex-direction:column;gap:10px}
+#reg p{font-size:15px;text-align:center}
+#regChips{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+.chip{border:1px solid #3a3d48;background:#16171c;border-radius:999px;padding:10px 16px;min-height:44px;font-weight:700;font-size:15px}
+.chip.ok{border-color:var(--ok);color:var(--ok)}
+#game.ads #feed{opacity:.5}
+td .dot{margin-right:6px;vertical-align:middle}
+#game.reging #bottom,#game.reging #feed{display:none}
